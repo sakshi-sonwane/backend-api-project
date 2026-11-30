@@ -22,11 +22,20 @@ import {
   deleteprojById,
   addMember,
   contollerListProjectMembers,
+  updateMemberRoleController,
+  removeMemberController,
+  createTaskController,
+  controllerListTask,
 } from "../controllers/auth.controller.js";
 import { authenticate } from "../middleware/authenticate.js";
 import { refresh } from "../controllers/auth.controller.js";
 import { loginLimiter, authLimiter } from "../middleware/rateLimiter.js";
-import { addMemberSchema } from "../schema/member.Schema.js";
+import {
+  addMemberSchema,
+  memberParamsSchema,
+  updateMemberSchema,
+} from "../schema/member.Schema.js";
+import { createTaskSchema } from "../schema/task.Schema.js";
 
 const router = Router();
 
@@ -107,3 +116,35 @@ router
   );
 
 export default router;
+
+router
+  .route("/:projectId/members/:userId")
+  .patch(
+    authenticate,
+    validate(updateMemberSchema),
+    updateMemberRoleController,
+  );
+
+router
+  .route("/:projectId/members/:userId")
+  .delete(
+    authenticate,
+    validate({ params: memberParamsSchema }),
+    removeMemberController,
+  );
+
+router
+  .route("/:projectId/tasks")
+  .post(
+    authenticate,
+    validate({ params: projectIdParamSchema, body: createTaskSchema }),
+    createTaskController,
+  );
+
+router
+  .route("/:projectId/tasks")
+  .get(
+    authenticate,
+    validate({ params: projectIdParamSchema, query: listQuerySchema }),
+    controllerListTask,
+  );

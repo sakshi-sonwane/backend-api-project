@@ -11,6 +11,7 @@ export const projectIdParamSchema = z.object({
   projectId: z.string().uuid("Invalid project id").min(1)
 });
 
+
 export const listQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),

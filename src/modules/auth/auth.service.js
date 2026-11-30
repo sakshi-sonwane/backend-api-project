@@ -8,6 +8,10 @@ import { ProjectMember } from "../../models/projectMember.models.js";
 import mongoose from "mongoose";
 import { Activity } from "../../models/activityLog.models.js";
 import { User } from "../../models/user.models.js";
+import { Task } from "../../models/task.models.js";
+import { TASK_STATUS, TASK_PRIORITY } from "../../models/task.models.js";
+import { validate as isUuid } from "uuid";
+const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 export const registerUser = async ({ name, email, password }) => {
   const userPwd = await argon2.hash(password);
@@ -455,7 +459,7 @@ export const addMemberstoProject = async (actorId, addUserEmail, projectId) => {
 export const listProjMembers = async (
   projectId,
   callerId,
-  { page, limit } = {},
+  query = {},
 ) => {
   // caller ki membership dhundho
   const membership = await ProjectMember.findOne({
@@ -467,8 +471,10 @@ export const listProjMembers = async (
     throw new ApiError(404, "PROJECT_NOT_FOUND", "project not found");
   }
 
-  // const safeLimit = Math.min(Math.max(Number(limit) || 20, 1), 100);
-  // const safePage = Math.max(Number(page) || 1, 1);
+let{page,limit}=query
+
+   limit = Math.min(Math.max(Number(limit) || 20, 1), 100);
+   page = Math.max(Number(page) || 1, 1);
   const skipValue = (page - 1) * limit;
 
   const membersList = await ProjectMember.find({ projectId })
@@ -500,4 +506,335 @@ export const listProjMembers = async (
   const total = await ProjectMember.countDocuments({ projectId });
 
   return { total, members };
+};
+
+export const updateMemberRole = async (
+  projectId,
+  targetUserId,
+  actorId,
+  newRole,
+) => {
+  const actor = await ProjectMember.findOne({ projectId, userId: actorId });
+  if (!actor) {
+    throw new ApiError(404, "PROJECT_NOT_FOUND", "project not found");
+  }
+
+  if (actor.role !== "OWNER" && actor.role !== "MANAGER") {
+    throw new ApiError(
+      403,
+      "FORBIDDEN",
+      "only owner & manager can change roles",
+    );
+  }
+
+  const targetMembership = await ProjectMember.findOne({
+    projectId,
+    userId: targetUserId,
+  });
+
+  if (!targetMembership) {
+    throw new ApiError(404, "MEMBER_NOT_FOUND", "member not found");
+  }
+
+  if (newRole === "OWNER") {
+    throw new ApiError(
+      403,
+      "CANNOT_ASSIGN_OWNER",
+      "owner role cannot be assigned",
+    );
+  }
+
+  if (targetMembership.role === "OWNER") {
+    throw new ApiError(
+      403,
+      "CANNOT_CHANGE_OWNER_ROLE",
+      "owner role cannot be changed",
+    );
+  }
+
+  if (actor.role === "MANAGER" && targetMembership.role === "MANAGER") {
+    throw new ApiError(
+      403,
+      "FORBIDDEN",
+      "only owner can change a manager's role",
+    );
+  }
+
+  if (targetMembership.role === newRole) {
+    return targetMembership;
+  }
+
+  const session = await mongoose.startSession();
+  try {
+    let updatedMember;
+    await session.withTransaction(async () => {
+      updatedMember = await ProjectMember.findOneAndUpdate(
+        { projectId, userId: targetUserId },
+        { $set: { role: newRole } },
+        { new: true, runValidators: true, session },
+      );
+
+      if (!updatedMember) {
+        throw new ApiError(404, "MEMBER_NOT_FOUND", "member not found");
+      }
+      await Activity.create(
+        [
+          {
+            projectId,
+            actorId,
+            action: "MEMBER_ROLE_CHANGED",
+            entityType: "MEMBER",
+            entityId: targetUserId,
+            metadata: { from: targetMembership.role, to: newRole },
+          },
+        ],
+        { session },
+      );
+    });
+
+    return updatedMember;
+  } finally {
+    await session.endSession();
+  }
+};
+
+export const removeMember = async (projectId, targetUserId, actorId) => {
+  const actor = await ProjectMember.findOne({ projectId, userId: actorId });
+  if (!actor) {
+    throw new ApiError(404, "PROJECT_NOT_FOUND", "project not found");
+  }
+
+  if (actor.role !== "OWNER" && actor.role !== "MANAGER") {
+    throw new ApiError(
+      403,
+      "FORBIDDEN",
+      "only owner & manager can remove members",
+    );
+  }
+
+  const targetMembership = await ProjectMember.findOne({
+    projectId,
+    userId: targetUserId,
+  });
+
+  if (!targetMembership) {
+    throw new ApiError(404, "MEMBER_NOT_FOUND", "member not found");
+  }
+
+  if (actor.role === "MANAGER" && targetMembership.role === "MANAGER") {
+    throw new ApiError(403, "FORBIDDEN", "only owner can remove a manager");
+  }
+
+  if (targetMembership.role === "OWNER") {
+    throw new ApiError(403, "CANNOT_REMOVE_OWNER", "owner cannot be removed");
+  }
+
+  const session = await mongoose.startSession();
+  try {
+    let deletedMember;
+    await session.withTransaction(async () => {
+      deletedMember = await ProjectMember.findOneAndDelete(
+        { projectId, userId: targetUserId },
+        { session },
+      );
+
+      if (!deletedMember) {
+        throw new ApiError(404, "MEMBER_NOT_FOUND", "member not found");
+      }
+
+      await Task.updateMany(
+        { projectId, assigneeId: targetUserId },
+        { $set: { assigneeId: null } },
+        { session },
+      );
+
+      await Activity.create(
+        [
+          {
+            projectId,
+            actorId,
+            action: "MEMBER_DELETED",
+            entityType: "MEMBER",
+            entityId: targetUserId,
+            metadata: { role: targetMembership.role },
+          },
+        ],
+        { session },
+      );
+    });
+
+    return deletedMember;
+  } finally {
+    await session.endSession();
+  }
+};
+
+export const createTask = async (
+  actorId,
+  projectId,
+  { title, description, assigneeId, priority, dueAt },
+) => {
+  // check actor and assignee are members of the project
+
+  const actorMember = await ProjectMember.exists({
+    projectId,
+    userId: actorId,
+  });
+  if (!actorMember) {
+    throw new ApiError(404, "PROJECT_NOT_FOUND", "project not found");
+  }
+
+  if (assigneeId) {
+    const assigneeMember = await ProjectMember.exists({
+      projectId,
+      userId: assigneeId,
+    });
+    if (!assigneeMember) {
+      throw new ApiError(
+        400,
+        "ASSIGNEE_NOT_IN_PROJECT",
+        "Assignee must be a member of this project",
+      );
+    }
+  }
+
+  const session = await mongoose.startSession();
+
+  try {
+    let createdTask;
+    await session.withTransaction(async () => {
+      [createdTask] = await Task.create(
+        [
+          {
+            projectId,
+            title,
+            description,
+            priority,
+            assigneeId: assigneeId || null,
+            dueAt: dueAt ? new Date(dueAt) : null,
+            createdById: actorId,
+          },
+        ],
+        { session },
+      );
+
+      await Activity.create(
+        [
+          {
+            projectId,
+            actorId,
+            action: assigneeId ? "TASK_CREATED_AND_ASSIGNED" : "TASK_CREATED",
+            entityId: createdTask._id,
+            entityType: "TASK",
+            metadata: { title, assigneeId: assigneeId || null },
+          },
+        ],
+        { session },
+      );
+    });
+    return createdTask;
+  } finally {
+    await session.endSession();
+  }
+};
+
+export const listTasks = async (projectId, userId, query = {}) => {
+  console.log("projectId:", projectId, "userId:", userId);
+  const membership = await ProjectMember.findOne({
+    projectId,
+    userId: userId,
+  });
+
+  if (!membership) {
+    throw new ApiError(400, "USER_NOT_FOUND", "user not found");
+  }
+
+  // filter build
+  const {
+    page: rawPage,
+    limit: rawLimit,
+    status,
+    priority,
+    assignee,
+    dueBefore,
+    dueAfter,
+    search,
+  } = query;
+
+  // pagination
+  const page = Math.max(Number(rawPage) || 1, 1);
+  const limit = Math.min(Math.max(Number(rawLimit) || 10, 1), 100);
+  const skipValue = (page - 1) * limit;
+
+  const filter = { projectId };
+
+  if (status) {
+    if (!TASK_STATUS.includes(status)) {
+      throw new ApiError(400, "INVALID_STATUS", "Invalid status");
+    }
+    filter.status = status;
+  }
+
+  if (priority) {
+    if (!TASK_PRIORITY.includes(priority)) {
+      throw new ApiError(400, "INVALID_PRIORITY", "Invalid priority");
+    }
+    filter.priority = priority;
+  }
+
+  if (assignee) {
+    if (!isUuid(assignee)) {
+      throw new ApiError(400, "INVALID_ASSIGNEE", "Invalid assignee id");
+    }
+    filter.assigneeId = assignee;
+  }
+
+  if (dueBefore || dueAfter) {
+    filter.dueAt = {};
+    if (dueAfter) {
+      const d = new Date(dueAfter);
+      if (isNaN(d)) throw new ApiError(400, "INVALID_DATE", "Invalid dueAfter");
+      filter.dueAt.$gte = d;
+    }
+    if (dueBefore) {
+      const d = new Date(dueBefore);
+      if (isNaN(d))
+        throw new ApiError(400, "INVALID_DATE", "Invalid dueBefore");
+      filter.dueAt.$lte = d;
+    }
+  }
+
+  if (search) {
+    filter.title = { $regex: escapeRegex(search), $options: "i" };
+  }
+
+  const ALLOWED_ROLES = ["OWNER", "MANAGER", "MEMBER"];
+
+  if (!ALLOWED_ROLES.includes(membership.role)) {
+    throw new ApiError(403, "FORBIDDEN", "Invalid role");
+  }
+
+  const canViewAll = ["OWNER", "MANAGER"].includes(membership.role);
+  if (!canViewAll) {
+    filter.assigneeId = userId;
+  }
+
+  const [tasks, total] = await Promise.all([
+    Task.find(filter)
+      .sort({ createdAt: -1 })
+      .skip(skipValue)
+      .limit(limit)
+      .lean(),
+    Task.countDocuments(filter),
+  ]);
+
+  return {
+    tasks,
+    pagination: {
+      page,
+      limit,
+      total,
+      totalPages: Math.ceil(total / limit),
+    },
+  };
 };

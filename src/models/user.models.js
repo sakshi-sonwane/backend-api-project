@@ -7,14 +7,14 @@ const userSchema = new Schema(
       type: String,
       default: () => crypto.randomUUID(),
       unique: true,
-      immutable: true,
+      immutable: true,  
     },
-    userName: {
+    userName: { 
       type: String,
       required: [true, "username is required"],
       trim: true,
       maxlength: 100,
-    },
+    }, 
     userEmail: {
       type: String,
       required: [true, "email is required"],

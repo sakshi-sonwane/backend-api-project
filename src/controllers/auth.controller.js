@@ -12,6 +12,10 @@ import {
   deleteProjectById,
   addMemberstoProject,
   listProjMembers,
+  updateMemberRole,
+  removeMember,
+  createTask,
+  listTasks,
 } from "../modules/auth/auth.service.js";
 
 export const register = async (req, res, next) => {
@@ -192,7 +196,7 @@ export const contollerListProjectMembers = async (req, res, next) => {
       req.validatedQuery,
     );
 
-      const { total, members } = list;
+    const { total, members } = list;
 
     res.status(200).json({
       data: members,
@@ -202,6 +206,73 @@ export const contollerListProjectMembers = async (req, res, next) => {
         total,
       },
     });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const updateMemberRoleController = async (req, res, next) => {
+  try {
+    const member = await updateMemberRole(
+      req.params.projectId,
+      req.params.userId,
+      req.user.id,
+      req.body.newRole,
+    );
+
+    res.status(200).json({
+      data: {
+        userId: member.userId,
+        role: member.role,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const removeMemberController = async (req, res, next) => {
+  try {
+    await removeMember(req.params.projectId, req.params.userId, req.user.id);
+    res.status(204).send();
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const createTaskController = async (req, res, next) => {
+  try {
+    const task = await createTask(req.user.id, req.params.projectId, req.body);
+    res.status(201).json({
+      data: {
+        id: task._id,
+        projectId: task.projectId,
+        title: task.title,
+        description: task.description,
+        assigneeId: task.assigneeId,
+        priority: task.priority,
+        dueAt: task.dueAt,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const controllerListTask = async (req, res,next) => {
+  try {
+    const list = await listTasks(
+      req.params.projectId,
+      req.user.id,
+      req.query,
+    );
+ res.status(200).json({
+   success: true,
+   data: list.tasks,
+   pagination: list.pagination,
+ });
+
+
   } catch (error) {
     next(error);
   }
