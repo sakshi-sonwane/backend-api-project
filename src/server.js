@@ -1,5 +1,5 @@
 import { env } from "./config/env.js";
-import { dbConnect } from "./lib/db.js";
+import { dbConnect} from "./config/db.js";
 import { app } from "./app.js";
 
 await dbConnect();

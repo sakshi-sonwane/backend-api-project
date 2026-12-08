@@ -8,9 +8,8 @@ export const zodProjectSchema = z
   .strict();
 
 export const projectIdParamSchema = z.object({
-  projectId: z.string().uuid("Invalid project id").min(1)
+  projectId: z.string().uuid("Invalid project id").min(1),
 });
-
 
 export const listQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
