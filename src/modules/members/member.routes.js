@@ -1,21 +1,21 @@
 import { Router } from "express";
-import { validate } from "../middleware/validate.js";
-import { authenticate } from "../middleware/authenticate.js";
+import { validate } from "../../middleware/validate.js";
+import { authenticate } from "../../middleware/authenticate.js";
 import {
   projectIdParamSchema,
   listQuerySchema,
-} from "../schema/project.Schema.js";
+} from "../projects/project.schema.js";
 import {
   addMemberSchema,
   memberParamsSchema,
   updateMemberSchema,
-} from "../schema/member.Schema.js";
+} from "./member.schema.js";
 import {
   addMember,
   contollerListProjectMembers,
   updateMemberRoleController,
   removeMemberController,
-} from "../controllers/member.controller.js";
+} from "./member.controller.js";
 
 const router = Router();
 

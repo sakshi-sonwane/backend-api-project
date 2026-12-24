@@ -1,7 +1,7 @@
 import {
   addCmtToTask,
   listComments,
-} from "../modules/comment/comment.service.js";
+} from "./comment.service.js";
 
 export const controllerAddComment = async (req, res, next) => {
   try {

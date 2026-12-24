@@ -1,13 +1,13 @@
 import { Router } from "express";
-import { validate } from "../middleware/validate.js";
-import { authenticate } from "../middleware/authenticate.js";
-import { listQuerySchema } from "../schema/project.Schema.js";
-import { taskIdParamSchema } from "../schema/task.Schema.js";
-import { createCommentSchema } from "../schema/comment.Schema.js";
+import { validate } from "../../middleware/validate.js";
+import { authenticate } from "../../middleware/authenticate.js";
+import { listQuerySchema } from "../projects/project.schema.js";
+import { taskIdParamSchema } from "../tasks/task.schema.js";
+import { createCommentSchema } from "./comment.schema.js";
 import {
   controllerAddComment,
   controllerListComments,
-} from "../controllers/comment.controller.js";
+} from "./comment.controller.js";
 
 const router = Router();
 
