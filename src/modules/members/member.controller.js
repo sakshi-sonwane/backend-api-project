@@ -3,7 +3,7 @@ import {
   listProjMembers,
   updateMemberRole,
   removeMember,
-} from "../modules/member/member.service.js";
+} from "./member.service.js";
 
 export const addMember = async (req, res, next) => {
   try {

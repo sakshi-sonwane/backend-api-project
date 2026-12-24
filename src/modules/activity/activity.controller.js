@@ -1,4 +1,4 @@
-import { listActivity } from "../modules/activity/activity.service.js";
+import { listActivity } from "./activity.service.js";
 
 export const controllerListActivity = async (req, res, next) => {
   try {
